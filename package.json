@@ -1,0 +1,14 @@
+{
+  "name": "abs-2133",
+  "private": true,
+  "type": "module",
+  "description": "Fix, tests and reproduction for advplyr/audiobookshelf-app#2133",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test \"tests/*.test.mjs\"",
+    "test:server": "node tests/server/progress-sync-2133.mjs"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.1"
+  }
+}

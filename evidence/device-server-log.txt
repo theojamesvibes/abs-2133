@@ -1,0 +1,23 @@
+Server log from a real device test of the fix, 2026-12-05.
+iPhone (iOS app built from v0.14.2-beta plus this patch), Audiobookshelf server 2.38.0 (Docker).
+One downloaded book, already in progress at about 55:01 (3301 s). Book title replaced with "Book".
+
+Steps: airplane mode on; play ~20 s, pause, Close Player (session 1, ends ~3317 s); play again,
+skip forward to ~4530 s with the jump button, pause, leave the player open (session 2);
+airplane mode off; wait.
+
+Before going offline (normal playback, online):
+[2026-12-05 20:18:24.327] INFO: [PlaybackSessionManager] Updating progress for "Book" with current time 3300.004127427 (previously 3285.003839009)
+[2026-12-05 20:18:24.545] INFO: [PlaybackSessionManager] Updating progress for "Book" with current time 3301.382792157 (previously 3300.004127427)
+
+On reconnect, both saved sessions arrive in one sync. The most recently updated one is first and
+is applied; the older one is rejected by the server and no event is emitted for it:
+[2026-12-05 20:23:17.500] INFO: [PlaybackSessionManager] Updating progress for "Book" with current time 4529.811203109 (previously 3301.382792157)
+[2026-12-05 20:23:17.751] INFO: [PlaybackSessionManager] Not updating progress for "Book" because it has been updated more recently (1796523777947 > 1796523734652.5012) (incoming currentTime: 3317.227065354) (current currentTime: 4529.811203109)
+
+Result on the phone: the paused player stayed at ~4530 s.
+
+Not covered by this run: the lastUpdate check in userMediaProgressUpdated was not exercised,
+because with the sessions sorted no stale event was emitted. That part is covered by
+tests/progressSync.test.mjs and tests/server/progress-sync-2133.mjs. The failing behaviour
+itself was not observed on this device (no run on an unpatched build).

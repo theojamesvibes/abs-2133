@@ -1,0 +1,273 @@
+From 2be6f4da7b82d429ff92712a1bbb466473be4014 Mon Sep 17 00:00:00 2001
+From: theojamesvibes <theojamesvibes@myssdomain.net>
+Date: Sat, 5 Dec 2026 20:29:56 -0600
+Subject: [PATCH] Fix iOS stale local session overwriting newer progress on
+ reconnect
+
+Fixes #2133
+
+When local sessions are synced, the server handles them in the order sent,
+updates media progress for each session that is not older than the current
+progress and emits user_item_progress_updated for it. iOS sent the saved
+sessions unsorted, so an older session of the same item could be applied
+before the latest one. The app then treated that event as coming from
+another device and moved the paused player to the older position, which the
+next play or seek synced with a new updatedAt.
+
+- Sync saved local sessions most recently updated first
+- Only update the paused player time when the server progress is newer than
+  the local media progress
+- Implement AbsDatabase.getLocalMediaProgressForServerItem on iOS (was
+  Android only, so userMediaProgressUpdated stopped at that call on iOS)
+- Unit test for the session sort order
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+---
+ ios/App/App.xcodeproj/project.pbxproj         | 12 +++++++
+ ios/App/App/plugins/AbsDatabase.swift         | 20 +++++++++++
+ .../Shared/util/ApiClientTests.swift          | 35 +++++++++++++++++++
+ ios/App/Shared/util/ApiClient.swift           | 11 ++++--
+ layouts/default.vue                           | 24 ++++++++++---
+ utils/progressSync.js                         | 25 +++++++++++++
+ 6 files changed, 120 insertions(+), 7 deletions(-)
+ create mode 100644 ios/App/AudiobookshelfUnitTests/Shared/util/ApiClientTests.swift
+ create mode 100644 utils/progressSync.js
+
+diff --git a/ios/App/App.xcodeproj/project.pbxproj b/ios/App/App.xcodeproj/project.pbxproj
+index 69815f23..311156f9 100644
+--- a/ios/App/App.xcodeproj/project.pbxproj
++++ b/ios/App/App.xcodeproj/project.pbxproj
+@@ -63,6 +63,7 @@
+ 		E9DFCBFB28C28F4A00B36356 /* AudioPlayerSleepTimer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9DFCBFA28C28F4A00B36356 /* AudioPlayerSleepTimer.swift */; };
+ 		E9E8814A28DA644F00D750C1 /* PlayerTimeUtils.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9E8814928DA644F00D750C1 /* PlayerTimeUtils.swift */; };
+ 		E9E8814D28DA6B9000D750C1 /* PlayerTimeUtilsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9E8814C28DA6B9000D750C1 /* PlayerTimeUtilsTests.swift */; };
++		E9E8815228DA6B9000D750C1 /* ApiClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9E8815128DA6B9000D750C1 /* ApiClientTests.swift */; };
+ 		E9E985F828B02D9400957F23 /* PlayerProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9E985F728B02D9400957F23 /* PlayerProgress.swift */; };
+ 		E9FA07E328C82848005520B0 /* Logger.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9FA07E228C82848005520B0 /* Logger.swift */; };
+ 		EACB38122BCCA1330060DA4A /* AudioPlayerRateManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = EACB38112BCCA1330060DA4A /* AudioPlayerRateManager.swift */; };
+@@ -143,6 +144,7 @@
+ 		E9E8813A28DA5DE500D750C1 /* AudiobookshelfUnitTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AudiobookshelfUnitTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+ 		E9E8814928DA644F00D750C1 /* PlayerTimeUtils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerTimeUtils.swift; sourceTree = "<group>"; };
+ 		E9E8814C28DA6B9000D750C1 /* PlayerTimeUtilsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerTimeUtilsTests.swift; sourceTree = "<group>"; };
++		E9E8815128DA6B9000D750C1 /* ApiClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApiClientTests.swift; sourceTree = "<group>"; };
+ 		E9E985F728B02D9400957F23 /* PlayerProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerProgress.swift; sourceTree = "<group>"; };
+ 		E9FA07E228C82848005520B0 /* Logger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logger.swift; sourceTree = "<group>"; };
+ 		EACB38112BCCA1330060DA4A /* AudioPlayerRateManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AudioPlayerRateManager.swift; sourceTree = "<group>"; };
+@@ -350,10 +352,19 @@
+ 			isa = PBXGroup;
+ 			children = (
+ 				E9E8814428DA5E6000D750C1 /* player */,
++				E9E8815028DA6B9000D750C1 /* util */,
+ 			);
+ 			path = Shared;
+ 			sourceTree = "<group>";
+ 		};
++		E9E8815028DA6B9000D750C1 /* util */ = {
++			isa = PBXGroup;
++			children = (
++				E9E8815128DA6B9000D750C1 /* ApiClientTests.swift */,
++			);
++			path = util;
++			sourceTree = "<group>";
++		};
+ 		E9E8814428DA5E6000D750C1 /* player */ = {
+ 			isa = PBXGroup;
+ 			children = (
+@@ -587,6 +598,7 @@
+ 			buildActionMask = 2147483647;
+ 			files = (
+ 				E9E8814D28DA6B9000D750C1 /* PlayerTimeUtilsTests.swift in Sources */,
++				E9E8815228DA6B9000D750C1 /* ApiClientTests.swift in Sources */,
+ 			);
+ 			runOnlyForDeploymentPostprocessing = 0;
+ 		};
+diff --git a/ios/App/App/plugins/AbsDatabase.swift b/ios/App/App/plugins/AbsDatabase.swift
+index ad6dce55..83c18313 100644
+--- a/ios/App/App/plugins/AbsDatabase.swift
++++ b/ios/App/App/plugins/AbsDatabase.swift
+@@ -42,6 +42,7 @@ public class AbsDatabase: CAPPlugin, CAPBridgedPlugin {
+         CAPPluginMethod(name: "getLocalLibraryItemByLId", returnType: CAPPluginReturnPromise),
+         CAPPluginMethod(name: "getLocalLibraryItemsInFolder", returnType: CAPPluginReturnPromise),
+         CAPPluginMethod(name: "getAllLocalMediaProgress", returnType: CAPPluginReturnPromise),
++        CAPPluginMethod(name: "getLocalMediaProgressForServerItem", returnType: CAPPluginReturnPromise),
+         CAPPluginMethod(name: "removeLocalMediaProgress", returnType: CAPPluginReturnPromise),
+         CAPPluginMethod(name: "syncServerMediaProgressWithLocalMediaProgress", returnType: CAPPluginReturnPromise),
+         CAPPluginMethod(name: "syncLocalSessionsWithServer", returnType: CAPPluginReturnPromise),
+@@ -198,6 +199,25 @@ public class AbsDatabase: CAPPlugin, CAPBridgedPlugin {
+         }
+     }
+ 
++    @objc func getLocalMediaProgressForServerItem(_ call: CAPPluginCall) {
++        let libraryItemId = call.getString("libraryItemId", "")
++        let episodeId = call.getString("episodeId", "")
++
++        let localMediaProgress = Database.shared.getAllLocalMediaProgress().first { lmp in
++            lmp.libraryItemId == libraryItemId && (episodeId.isEmpty || lmp.episodeId == episodeId)
++        }
++        guard !libraryItemId.isEmpty, let localMediaProgress = localMediaProgress else {
++            return call.resolve()
++        }
++
++        do {
++            call.resolve(try localMediaProgress.asDictionary())
++        } catch {
++            AbsLogger.error(message: "Error while loading local media progress for server item \(libraryItemId)", error: error)
++            call.resolve()
++        }
++    }
++
+     @objc func removeLocalMediaProgress(_ call: CAPPluginCall) {
+         let localMediaProgressId = call.getString("localMediaProgressId")
+         guard let localMediaProgressId = localMediaProgressId else {
+diff --git a/ios/App/AudiobookshelfUnitTests/Shared/util/ApiClientTests.swift b/ios/App/AudiobookshelfUnitTests/Shared/util/ApiClientTests.swift
+new file mode 100644
+index 00000000..9b9fa2e1
+--- /dev/null
++++ b/ios/App/AudiobookshelfUnitTests/Shared/util/ApiClientTests.swift
+@@ -0,0 +1,35 @@
++//
++//  ApiClientTests.swift
++//  AudiobookshelfUnitTests
++//
++
++import XCTest
++@testable import Audiobookshelf
++
++final class ApiClientTests: XCTestCase {
++
++    private func makeSession(id: String, updatedAt: Double?) -> PlaybackSession {
++        let session = PlaybackSession()
++        session.id = id
++        session.updatedAt = updatedAt
++        return session
++    }
++
++    func testSortSessionsForLocalSyncIsMostRecentlyUpdatedFirst() {
++        let sessions = [
++            makeSession(id: "old", updatedAt: 1_000),
++            makeSession(id: "never-updated", updatedAt: nil),
++            makeSession(id: "newest", updatedAt: 3_000),
++            makeSession(id: "middle", updatedAt: 2_000)
++        ]
++
++        let sorted = ApiClient.sortSessionsForLocalSync(sessions)
++
++        XCTAssertEqual(sorted.map { $0.id }, ["newest", "middle", "old", "never-updated"])
++    }
++
++    func testSortSessionsForLocalSyncWithNoSessions() {
++        XCTAssertTrue(ApiClient.sortSessionsForLocalSync([]).isEmpty)
++    }
++
++}
+diff --git a/ios/App/Shared/util/ApiClient.swift b/ios/App/Shared/util/ApiClient.swift
+index f403cbc3..70d01b81 100644
+--- a/ios/App/Shared/util/ApiClient.swift
++++ b/ios/App/Shared/util/ApiClient.swift
+@@ -529,6 +529,13 @@ class ApiClient {
+         }
+     }
+     
++    // Sort sessions most recently updated first. The server syncs sessions in the order they are sent and
++    // updates media progress for each session that is not older than the current progress, so sending an
++    // older session before a newer one briefly sets (and emits) the older position.
++    static func sortSessionsForLocalSync(_ sessions: [PlaybackSession]) -> [PlaybackSession] {
++        return sessions.sorted { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }
++    }
++
+     public static func syncLocalSessionsWithServer(isFirstSync: Bool) async {
+         do {
+             // Sync server progress with local media progress
+@@ -565,9 +572,9 @@ class ApiClient {
+             }
+             
+             // Send saved playback sessions to server and remove them from db
+-            let playbackSessions = Database.shared.getAllPlaybackSessions().filter {
++            let playbackSessions = ApiClient.sortSessionsForLocalSync(Database.shared.getAllPlaybackSessions().filter {
+                 $0.serverConnectionConfigId == Store.serverConfig?.id
+-            }.map { $0.freeze() }
++            }.map { $0.freeze() })
+             AbsLogger.info(message: "syncLocalSessionsWithServer: Found \(playbackSessions.count) playback sessions for server (first sync: \(isFirstSync))")
+             if (!playbackSessions.isEmpty) {
+                 let success = await ApiClient.reportAllLocalPlaybackSessions(playbackSessions)
+diff --git a/layouts/default.vue b/layouts/default.vue
+index f7ea3885..78259547 100644
+--- a/layouts/default.vue
++++ b/layouts/default.vue
+@@ -17,6 +17,7 @@
+ <script>
+ import { CapacitorHttp } from '@capacitor/core'
+ import { AbsLogger } from '@/plugins/capacitor'
++import { shouldUpdatePausedPlayerTime } from '@/utils/progressSync'
+ 
+ export default {
+   data() {
+@@ -262,16 +263,29 @@ export default {
+       const mediaProgressId = payload.id
+       const itemLabel = `${prog.libraryItemId}${prog.episodeId ? ` episodeId: ${prog.episodeId}` : ''}`
+ 
++      // Get local media progress if exists
++      let localProg = null
++      try {
++        localProg = await this.$db.getLocalMediaProgressForServerItem({ libraryItemId: prog.libraryItemId, episodeId: prog.episodeId })
++      } catch (error) {
++        console.error('[default] userMediaProgressUpdate: Failed to get local media progress', error)
++      }
++
+       // Check if this media item is currently open in the player, paused, and this progress update is coming from a different session
+-      const isMediaOpenInPlayer = this.$store.getters['getIsMediaStreaming'](prog.libraryItemId, prog.episodeId)
+-      if (isMediaOpenInPlayer && this.$store.getters['getCurrentPlaybackSessionId'] !== payload.sessionId && !this.$store.state.playerIsPlaying) {
++      // Updates that are not newer than the local media progress are ignored (e.g. an older local session from this device being synced)
++      const shouldUpdatePlayerTime = shouldUpdatePausedPlayerTime({
++        isMediaOpenInPlayer: this.$store.getters['getIsMediaStreaming'](prog.libraryItemId, prog.episodeId),
++        isPlaying: this.$store.state.playerIsPlaying,
++        currentSessionId: this.$store.getters['getCurrentPlaybackSessionId'],
++        eventSessionId: payload.sessionId,
++        serverProgress: prog,
++        localProgress: localProg?.id ? localProg : null
++      })
++      if (shouldUpdatePlayerTime) {
+         await AbsLogger.info({ tag: 'default', message: `userMediaProgressUpdate: Updating paused player playback time to ${payload.data.currentTime} (${itemLabel}, mediaProgressId: ${mediaProgressId})` })
+         this.$eventBus.$emit('playback-time-update', payload.data.currentTime)
+       }
+ 
+-      // Get local media progress if exists
+-      const localProg = await this.$db.getLocalMediaProgressForServerItem({ libraryItemId: prog.libraryItemId, episodeId: prog.episodeId })
+-
+       let newLocalMediaProgress = null
+       // Progress update is more recent then local progress
+       if (localProg && localProg.lastUpdate < prog.lastUpdate) {
+diff --git a/utils/progressSync.js b/utils/progressSync.js
+new file mode 100644
+index 00000000..f0008a6d
+--- /dev/null
++++ b/utils/progressSync.js
+@@ -0,0 +1,25 @@
++/**
++ * Whether a media progress update from the server (socket event `user_item_progress_updated`)
++ * should move the paused player to the updated position.
++ *
++ * The update must come from a different session than the one open in the player. That is not
++ * always another device: when local sessions are synced, the server emits this event for every
++ * session it accepts, including older sessions from this same device. The server sets the
++ * progress `lastUpdate` to the session's `updatedAt`, so an update that is not newer than the
++ * local media progress is stale and must not move the player.
++ *
++ * @param {Object} params
++ * @param {boolean} params.isMediaOpenInPlayer - updated media item is open in the player
++ * @param {boolean} params.isPlaying
++ * @param {string|null} params.currentSessionId - playback session open in the player
++ * @param {string|null} params.eventSessionId - playback session the update came from
++ * @param {{ lastUpdate: number }} params.serverProgress - updated media progress from the server
++ * @param {{ lastUpdate: number }|null} params.localProgress - local media progress, if the item is downloaded
++ * @returns {boolean}
++ */
++export function shouldUpdatePausedPlayerTime({ isMediaOpenInPlayer, isPlaying, currentSessionId, eventSessionId, serverProgress, localProgress }) {
++  if (!isMediaOpenInPlayer || isPlaying) return false
++  if (currentSessionId === eventSessionId) return false
++  if (localProgress && serverProgress.lastUpdate <= localProgress.lastUpdate) return false
++  return true
++}
+-- 
+2.54.0 (Apple Git-157)
+
