@@ -12,8 +12,7 @@ A patch, tests and a reproduction for
 
 | Path | What it is |
 |---|---|
-| [`patch/`](patch/) | The fix as one commit against `advplyr/audiobookshelf-app` `master` (`git am` / `git apply`) |
-| branch [`fix/2133-stale-local-session`](../../tree/fix/2133-stale-local-session) | The same commit on top of upstream `master` ([diff](../../compare/upstream-master...fix/2133-stale-local-session)) |
+| [`patch/`](patch/) | The fix as one commit against `advplyr/audiobookshelf-app` `master` at `4fd4e4f2` (`git am` / `git apply`) |
 | [`utils/progressSync.js`](utils/progressSync.js) | Copy of the one new JS file in the patch, so the tests here run the real code |
 | [`tests/progressSync.test.mjs`](tests/progressSync.test.mjs) | Unit tests for that file (`npm test`, plain `node:test`, no dependencies) |
 | [`tests/server/progress-sync-2133.mjs`](tests/server/progress-sync-2133.mjs) | Reproduction against a real server container (`npm run test:server`, needs Docker) |
@@ -93,6 +92,13 @@ Limits of that testing, stated plainly:
 - Android was not built or tested. The JS change runs on Android too; there
   `getLocalMediaProgressForServerItem` already exists.
 
+## Applying the patch
+
+```sh
+git clone https://github.com/advplyr/audiobookshelf-app.git && cd audiobookshelf-app
+git am /path/to/abs-2133/patch/0001-Fix-iOS-stale-local-session-overwriting-newer-progress.patch
+```
+
 ## Running the tests
 
 ```sh
@@ -103,7 +109,6 @@ npm run test:server    # reproduction against a server container, needs Docker
 
 ## Licence
 
-The patch and the `fix/2133-stale-local-session` / `upstream-master` branches are derived from
-Audiobookshelf and are under its licence, GPL-3.0 ([`LICENSE-GPL-3.0`](LICENSE-GPL-3.0)). Everything
+The patch in `patch/` modifies Audiobookshelf's source and is under its licence, GPL-3.0 ([`LICENSE-GPL-3.0`](LICENSE-GPL-3.0)). Everything
 else in this repository (README, tests, reproduction script, evidence) is under the MIT licence
 ([`LICENSE`](LICENSE)). `utils/progressSync.js` is offered under both.
